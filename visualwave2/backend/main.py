@@ -2,12 +2,14 @@ import json
 import os
 import re
 import io
+from urllib.request import Request, urlopen
+from urllib.error import HTTPError, URLError
 import uvicorn
 import pandas as pd
 import numpy as np
 from fastapi import FastAPI, HTTPException, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, ValidationError
 from typing import Optional, List
 from groq import Groq 
 from dotenv import load_dotenv 
@@ -16,12 +18,13 @@ from sklearn.preprocessing import StandardScaler
 from animation_engine import get_groq_messages, get_ml_groq_messages
 from input_models import InputConstraints, VisualWaveExecutionInput
 from input_resolver import resolve_input, format_input_for_prompt
-from two_pass_generator import generate_two_pass
-from intent_generator import generate_intents
+from intent_generator import build_intent_prompt
+from guide_response import document, request_guide
 
 # NLP Translation imports - Using deep-translator (stable Google Translate wrapper)
 try:
     from deep_translator import GoogleTranslator
+    from deep_translator.exceptions import TooManyRequests
     NLP_AVAILABLE = True
 except ImportError:
     NLP_AVAILABLE = False
@@ -31,50 +34,9 @@ except ImportError:
 load_dotenv()
 
 
-def sanitize_llm_json(raw_content: str) -> str:
-    """
-    Sanitize LLM-generated JSON to fix common malformations:
-    - Remove markdown formatting
-    - Fix missing commas between objects
-    - Remove Unicode non-breaking spaces
-    - Fix truncated JSON structures
-    """
-    if not raw_content:
-        return '{"steps": []}'
-    
-    # Step 1: Remove markdown code blocks
-    content = raw_content.replace('```json', '').replace('```', '').strip()
-    
-    # Step 2: Replace problematic Unicode characters (non-breaking spaces, etc.)
-    content = content.replace('\u202f', ' ')  # Narrow no-break space
-    content = content.replace('\u00a0', ' ')  # Regular no-break space
-    content = content.replace('\u2009', ' ')  # Thin space
-    
-    # Step 3: Fix missing commas between step objects
-    # Pattern: }"step": -> },{"step":
-    content = re.sub(r'\}\s*"step"\s*:', '},{"step":', content)
-    
-    # Step 4: Fix missing opening brace before step
-    # Pattern: ,2,"explanation" -> ,{"step":2,"explanation"
-    content = re.sub(r',\s*(\d+)\s*,\s*"explanation"', r',{"step":\1,"explanation"', content)
-    
-    # Step 5: Try to balance brackets if truncated
-    open_braces = content.count('{')
-    close_braces = content.count('}')
-    open_brackets = content.count('[')
-    close_brackets = content.count(']')
-    
-    # Add missing closing brackets/braces
-    if open_brackets > close_brackets:
-        content = content.rstrip() + ']' * (open_brackets - close_brackets)
-    if open_braces > close_braces:
-        content = content.rstrip() + '}' * (open_braces - close_braces)
-    
-    return content 
-
 app = FastAPI()
 
-client = Groq(api_key=os.environ.get("GROQ_API_KEY"))
+client = Groq(api_key=os.environ['GROQ_API_KEY'],max_retries=0,timeout=25) if os.getenv('GROQ_API_KEY') else None
 
 # Authentication disabled - direct access to all routes
 # Initialize database (commented out)
@@ -90,11 +52,65 @@ app.add_middleware(
         "http://localhost:5174",
         "https://visualwave2.vercel.app",
         "https://visualwave2.onrender.com"
-    ], 
+    ] + [origin.strip() for origin in os.getenv('ALLOWED_ORIGINS', '').split(',') if origin.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+class ConceptRequest(BaseModel):
+    topic: str = Field(min_length=1, max_length=240)
+
+
+class ConceptStep(BaseModel):
+    title: str = Field(min_length=1, max_length=100)
+    explanation: str = Field(min_length=1, max_length=600)
+    items: list[str] = Field(min_length=1, max_length=8)
+    focus: int = Field(ge=0, le=7)
+
+
+class ConceptGuide(BaseModel):
+    code: str = Field(max_length=4000)
+    steps: list[ConceptStep] = Field(min_length=1, max_length=10)
+
+
+@app.post('/concept-guide', response_model=ConceptGuide)
+def concept_guide(req: ConceptRequest):
+    key = os.getenv('GEMINI_API_KEY')
+    if not key:
+        raise HTTPException(503, 'AI guides are not configured. Built-in lessons are available.')
+    if not req.topic.strip():
+        raise HTTPException(422, 'Enter a topic.')
+    model = os.getenv('GEMINI_MODEL', 'gemini-2.5-flash')
+    instructions = ('Teach the requested computing concept to a beginner. Return JSON with code (an illustrative string) '
+                    'and 3 to 6 steps. Each step has title, explanation, items (1 to 8 short labels), and focus '
+                    '(zero-based index of the item that changed). Use an everyday analogy and concrete values.')
+    payload = {'systemInstruction': {'parts': [{'text': instructions}]}, 'contents': [{'parts': [{'text': req.topic}]}],
+               'generationConfig': {'responseMimeType': 'application/json', 'responseSchema': {'type':'OBJECT','required':['code','steps'],'properties':{
+                   'code':{'type':'STRING'},'steps':{'type':'ARRAY','items':{'type':'OBJECT','required':['title','explanation','items','focus'],'properties':{
+                       'title':{'type':'STRING'},'explanation':{'type':'STRING'},'items':{'type':'ARRAY','items':{'type':'STRING'}},'focus':{'type':'INTEGER'}}}}}}}}
+    for attempt in range(2):
+        upstream = Request(f'https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent',
+                           data=json.dumps(payload).encode(), headers={'Content-Type':'application/json', 'x-goog-api-key':key})
+        try:
+            with urlopen(upstream, timeout=18) as response:
+                data = json.loads(response.read(131073))
+            candidate = data['candidates'][0]
+            if candidate.get('finishReason', 'STOP') != 'STOP':
+                raise ValueError('Incomplete response')
+            guide = ConceptGuide.model_validate(document(''.join(part.get('text','') for part in candidate['content']['parts'] if not part.get('thought'))))
+            if any(not s.title.strip() or not s.explanation.strip() or s.focus >= len(s.items) or any(not t.strip() or len(t)>48 for t in s.items) for s in guide.steps):
+                raise ValueError('Invalid drawing labels')
+            return guide
+        except HTTPError as exc:
+            raise HTTPException(429 if exc.code == 429 else 502, 'AI provider unavailable. Choose a built-in lesson or try again later.') from exc
+        except (URLError, TimeoutError) as exc:
+            raise HTTPException(502, 'The provider could not be reached. Built-in lessons still work.') from exc
+        except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+            if not attempt:
+                payload['systemInstruction']['parts'][0]['text'] += ' Return a complete guide with just three short steps and valid focus indexes.'
+    raise HTTPException(502,'No complete guide was received after two attempts. Try a narrower topic or a built-in lesson.')
 
 # --- DB LOADING ---
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -266,7 +282,9 @@ async def upload_dataset(
         raise HTTPException(status_code=400, detail="No file provided")
     
     # Read file content
-    content = await file.read()
+    content = await file.read(8 * 1024 * 1024 + 1)
+    if len(content) > 8 * 1024 * 1024:
+        raise HTTPException(413, 'Dataset exceeds 8 MiB.')
     
     try:
         # Parse based on file type
@@ -471,8 +489,7 @@ def get_problems():
             })
     return safe
 
-@app.post("/generate")
-def generate(req: VizRequest):
+def resolve_problem_input(req: VizRequest):
     """
     Generate visualization for a LeetCode problem.
     
@@ -521,212 +538,24 @@ def generate(req: VizRequest):
     if resolved_input.validation_errors:
         print(f"⚠️  Validation errors (fell back to auto): {resolved_input.validation_errors}")
     
-    # Step 4: Build prompt with RESOLVED INPUT
-    # Use base prompt - direct to Groq
-    messages = get_groq_messages(
-        problem_title=problem["title"],
-        description=problem["description"],
-        resolved_input=resolved_input
-    )
+    return problem, resolved_input, {"mode": resolved_input.input_mode, "parsed_input": resolved_input.parsed_input,
+        "target_value": resolved_input.target_value, "validation_errors": resolved_input.validation_errors,
+        "constraints": constraints.model_dump()}
 
-    # Step 5: Generate visualization (existing LLM call logic)
-    try:
-        raw_content = None
-        
-        # Multi-model retry strategy with fallbacks
-        models_to_try = [
-            "llama-3.3-70b-versatile",
-            "mixtral-8x7b-32768"
-        ]
-        
-        for model_name in models_to_try:
-            try:
-                print(f"🤖 Trying model: {model_name}")
-                completion = client.chat.completions.create(
-                    messages=messages,
-                    model=model_name,
-                    temperature=0.1,
-                    max_tokens=4096,
-                    response_format={"type": "json_object"}
-                )
-                raw_content = completion.choices[0].message.content
-                if raw_content and raw_content.strip():
-                    print(f"✅ Got response from {model_name}")
-                    break
-            except Exception as model_err:
-                print(f"❌ Model {model_name} failed: {model_err}")
-                continue
-        
-        # If all JSON modes failed, try text mode
-        if not raw_content or raw_content.strip() == "":
-            print("⚠️ All JSON modes failed, trying text mode...")
-            try:
-                completion = client.chat.completions.create(
-                    messages=messages,
-                    model="llama-3.3-70b-versatile",
-                    temperature=0.1,
-                    max_tokens=4096
-                )
-                raw_content = completion.choices[0].message.content
-            except Exception as text_err:
-                print(f"Text mode also failed: {text_err}")
-        
-        print("RAW AI:", raw_content[:100] if raw_content else "EMPTY")
-        
-        # JSON PARSING STRATEGY
-        try:
-            # 1. Try clean parse
-            data = json.loads(raw_content)
-            if "steps" in data:
-                # Step 6: Return steps + input metadata
-                return {
-                    "steps": data["steps"],
-                    "solutions": data.get("solutions", {}),
-                    "input_info": {
-                        "mode": resolved_input.input_mode,
-                        "parsed_input": resolved_input.parsed_input,
-                        "target_value": resolved_input.target_value,
-                        "validation_errors": resolved_input.validation_errors,
-                        "constraints": {
-                            "data_type": constraints.data_type,
-                            "min_size": constraints.min_size,
-                            "max_size": constraints.max_size,
-                            "min_value": constraints.min_value,
-                            "max_value": constraints.max_value
-                        }
-                    }
-                }
-            
-            # 2. Try Regex for { "steps": ... }
-            match = re.search(r'\{[\s\S]*"steps"[\s\S]*\}', raw_content)
-            if match:
-                parsed_data = json.loads(match.group(0))
-                return {
-                    "steps": parsed_data["steps"],
-                    "solutions": parsed_data.get("solutions", {}),
-                    "input_info": {
-                        "mode": resolved_input.input_mode,
-                        "parsed_input": resolved_input.parsed_input,
-                        "target_value": resolved_input.target_value,
-                        "validation_errors": resolved_input.validation_errors
-                    }
-                }
-            
-            raise ValueError("Structure not found")
 
-        except Exception as e:
-            print(f"JSON Error: {e}")
-            # Emergency Fallback: If JSON fails, return a safe error step so UI doesn't crash
-            return {
-                "steps": [{
-                    "step": 1,
-                    "explanation": "Error parsing AI response. Please try again.",
-                    "code": "console.error('Parse Error');",
-                    "python_code": "# Parse error - please retry"
-                }],
-                "input_info": {
-                    "mode": resolved_input.input_mode,
-                    "parsed_input": resolved_input.parsed_input,
-                    "target_value": resolved_input.target_value,
-                    "validation_errors": resolved_input.validation_errors
-                }
-            }
-
-    except Exception as e:
-        print(f"API Error: {str(e)}")
-        raise HTTPException(status_code=500, detail=str(e))
+@app.post('/generate')
+def generate(req: VizRequest):
+    if client is None:
+        raise HTTPException(503, 'AI generation is not configured. Try the local Two Sum movie.')
+    problem, resolved, info = resolve_problem_input(req)
+    data = request_guide(client, get_groq_messages(problem_title=problem['title'], description=problem['description'], resolved_input=resolved))
+    return {**data, 'input_info': info}
 
 
 @app.post("/generate-v2")
 def generate_v2(req: VizRequest):
-    """
-    Generate visualization using TWO-PASS generation system.
-    
-    This endpoint uses simplified prompts with better role separation:
-    - Pass 1: Algorithm planning (conceptual steps)
-    - Pass 2: Code translation (per-step code)
-    
-    Benefits:
-    - Higher success rate (~95% vs ~70%)
-    - Better error recovery
-    - More consistent output
-    
-    Trade-off: ~50% higher latency (two LLM calls)
-    """
-    
-    # Step 1: Find problem
-    problem = None
-    for p in PROBLEMS_DB:
-        try:
-            if int(p.get("problem_id") or p.get("id") or 0) == req.problem_id:
-                problem = {
-                    "title": p.get("title"),
-                    "description": p.get("description", "No desc"),
-                    "starter_code": p.get("starter_code") or "// No code"
-                }
-                break
-        except: 
-            continue
-    
-    if not problem: 
-        raise HTTPException(status_code=404, detail="Problem not found")
-    
-    # Step 2: Extract constraints
-    constraints = extract_constraints(problem)
-    
-    # Step 3: Resolve input
-    resolved_input = resolve_input(
-        problem_id=req.problem_id,
-        problem_title=problem["title"],
-        problem_description=problem["description"],
-        raw_user_input=req.custom_input,
-        constraints=constraints
-    )
-    
-    print(f"🚀 [V2] Two-Pass Generation starting for: {problem['title']}")
-    print(f"📊 Input: {resolved_input.parsed_input}")
-    
-    # Step 4: Use two-pass generator
-    try:
-        result = generate_two_pass(
-            problem_title=problem["title"],
-            description=problem["description"],
-            resolved_input=resolved_input,
-            llm_client=client,
-            model="llama-3.3-70b-versatile"
-        )
-        
-        if result.get("error"):
-            print(f"⚠️ [V2] Error: {result['error']}")
-            # Fall back to v1 if v2 fails
-            print("⚠️ [V2] Falling back to v1 generation...")
-            return generate(req)
-        
-        print(f"✅ [V2] Generated {len(result.get('steps', []))} steps")
-        
-        return {
-            "steps": result.get("steps", []),
-            "input_info": {
-                "mode": resolved_input.input_mode,
-                "parsed_input": resolved_input.parsed_input,
-                "target_value": resolved_input.target_value,
-                "validation_errors": resolved_input.validation_errors,
-                "constraints": {
-                    "data_type": constraints.data_type,
-                    "min_size": constraints.min_size,
-                    "max_size": constraints.max_size
-                }
-            },
-            "generator_version": "v2",
-            "algorithm_type": result.get("algorithm_type"),
-            "data_structures": result.get("data_structures")
-        }
-        
-    except Exception as e:
-        print(f"❌ [V2] Failed: {str(e)}")
-        # Fall back to v1
-        print("⚠️ [V2] Falling back to v1 generation...")
-        return generate(req)
+    """Legacy drawing-step URL; share the bounded generator instead of calling a model per step."""
+    return {**generate(req), 'generator_version':'validated-drawing'}
 
 
 @app.post("/generate-v3")
@@ -746,89 +575,23 @@ def generate_v3(req: VizRequest):
     - Structured, validatable output
     """
     
-    # Step 1: Find problem
-    problem = None
-    for p in PROBLEMS_DB:
-        try:
-            if int(p.get("problem_id") or p.get("id") or 0) == req.problem_id:
-                problem = {
-                    "title": p.get("title"),
-                    "description": p.get("description", "No desc"),
-                    "starter_code": p.get("starter_code") or "// No code"
-                }
-                break
-        except: 
-            continue
-    
-    if not problem: 
-        raise HTTPException(status_code=404, detail="Problem not found")
-    
-    # Step 2: Extract constraints
-    constraints = extract_constraints(problem)
-    
-    # Step 3: Resolve input
-    resolved_input = resolve_input(
-        problem_id=req.problem_id,
-        problem_title=problem["title"],
-        problem_description=problem["description"],
-        raw_user_input=req.custom_input,
-        constraints=constraints
-    )
-    
-    print(f"🚀 [V3] Intent-Based Generation starting for: {problem['title']}")
-    print(f"📊 Input: {resolved_input.parsed_input}")
-    
-    # Step 4: Use intent generator
-    try:
-        result = generate_intents(
-            problem_title=problem["title"],
-            description=problem["description"],
-            resolved_input=resolved_input,
-            llm_client=client,
-            model="llama-3.3-70b-versatile"
-        )
-        
-        if result.get("error"):
-            print(f"⚠️ [V3] Error: {result['error']}")
-            # Fall back to v2 if v3 fails
-            print("⚠️ [V3] Falling back to v2 generation...")
-            return generate_v2(req)
-        
-        print(f"✅ [V3] Generated {len(result.get('steps', []))} intent steps")
-        
-        return {
-            "steps": result.get("steps", []),
-            "input_info": {
-                "mode": resolved_input.input_mode,
-                "parsed_input": resolved_input.parsed_input,
-                "target_value": resolved_input.target_value,
-                "validation_errors": resolved_input.validation_errors,
-                "constraints": {
-                    "data_type": constraints.data_type,
-                    "min_size": constraints.min_size,
-                    "max_size": constraints.max_size
-                }
-            },
-            "generator_version": "v3-intent",
-            "algorithm_type": result.get("algorithm_type"),
-            "data_structures": result.get("data_structures")
-        }
-        
-    except Exception as e:
-        print(f"❌ [V3] Failed: {str(e)}")
-        # Fall back to v2
-        print("⚠️ [V3] Falling back to v2 generation...")
-        return generate_v2(req)
+    if client is None:
+        raise HTTPException(503, 'LeetCode generation requires a configured Groq API key.')
+    problem, resolved, info = resolve_problem_input(req)
+    data = request_guide(client, build_intent_prompt(problem['title'], problem['description'], resolved), 'intent')
+    return {**data, 'generator_version':'v3-intent', 'input_info':info}
 
 
 class MLVizRequest(BaseModel):
-    algorithm: str
-    params: dict = {}
+    algorithm: str = Field(min_length=1,max_length=80)
+    params: dict = Field(default_factory=dict)
 
 
 @app.post("/ml-generate")
 def ml_generate(req: MLVizRequest):
     """Generate visualization steps for ML algorithms."""
+    if client is None:
+        raise HTTPException(503, 'Machine learning generation requires a configured Groq API key.')
     
     # LIMIT DATA TO PREVENT TRUNCATION
     # LLM can't handle 200+ data points in response - limit to 50
@@ -844,157 +607,8 @@ def ml_generate(req: MLVizRequest):
             print(f"📊 {downsampling_info}")
     
     messages = get_ml_groq_messages(req.algorithm, params)
-    
-    try:
-        raw_content = None
-        
-        # Use reliable models - try llama-3.3-70b first (very reliable on Groq)
-        models_to_try = [
-            "llama-3.3-70b-versatile",
-            "llama-3.1-70b-versatile", 
-            "mixtral-8x7b-32768"
-        ]
-        
-        for model_name in models_to_try:
-            try:
-                print(f"🤖 Trying model: {model_name}")
-                completion = client.chat.completions.create(
-                    messages=messages,
-                    model=model_name,
-                    temperature=0.1,
-                    max_tokens=4096,
-                    response_format={"type": "json_object"}
-                )
-                raw_content = completion.choices[0].message.content
-                if raw_content and raw_content.strip():
-                    print(f"✅ Got response from {model_name}")
-                    break
-            except Exception as model_err:
-                print(f"❌ Model {model_name} failed: {model_err}")
-                continue
-        
-        # If all JSON modes failed, try text mode with llama
-        if not raw_content or raw_content.strip() == "":
-            print("All JSON modes failed, trying text mode...")
-            try:
-                completion = client.chat.completions.create(
-                    messages=messages,
-                    model="llama-3.3-70b-versatile",
-                    temperature=0.1,
-                    max_tokens=4096
-                )
-                raw_content = completion.choices[0].message.content
-            except Exception as text_err:
-                print(f"Text mode also failed: {text_err}")
-                raw_content = None
-        
-        print("RAW ML AI:", raw_content[:200] if raw_content else "EMPTY")
-        
-        # Handle empty response
-        if not raw_content or raw_content.strip() == "":
-            print("⚠️ LLM returned empty response - using fallback steps")
-            fallback_steps = [{
-                "step": 1,
-                "explanation": f"Setting up {req.algorithm.replace('_', ' ').title()} visualization environment.",
-                "code": "viz.spawnAxes(-10, 10, -10, 10);",
-                "python_code": "import numpy as np\\nfrom sklearn import *\\n\\n# Model initialization"
-            }, {
-                "step": 2,
-                "explanation": "The AI model is temporarily unavailable. Please try again in a moment.",
-                "code": "console.log('Retry visualization');",
-                "python_code": "# Please retry"
-            }]
-            
-            # Add downsampling step if applicable
-            if downsampling_info:
-                fallback_steps.insert(0, {
-                    "step": 0,
-                    "explanation": f"Data preprocessing: {downsampling_info} for efficient visualization.",
-                    "code": "// Data downsampled for visualization",
-                    "python_code": f"# {downsampling_info}\\ndata = data[:50]"
-                })
-                # Renumber steps
-                for i, s in enumerate(fallback_steps):
-                    s["step"] = i + 1
-            
-            return {"steps": fallback_steps, "downsampling_info": downsampling_info}
-        
-        try:
-            # Use the robust sanitization function
-            clean_content = sanitize_llm_json(raw_content)
-            
-            try:
-                data = json.loads(clean_content)
-            except json.JSONDecodeError as e1:
-                print(f"First parse failed at position {e1.pos}: {e1.msg}")
-                
-                # Fallback: Try to extract just the steps array using regex
-                match = re.search(r'"steps"\s*:\s*\[', clean_content)
-                if match:
-                    # Find where steps array starts and try to parse from there
-                    start_idx = match.start()
-                    # Build a valid JSON by wrapping from the match
-                    partial = '{' + clean_content[start_idx:]
-                    # Try to balance and parse
-                    partial = sanitize_llm_json(partial)
-                    try:
-                        data = json.loads(partial)
-                    except:
-                        # Last attempt: Find complete step objects
-                        step_pattern = r'\{\s*"step"\s*:\s*\d+\s*,\s*"explanation"\s*:\s*"[^"]*"\s*,\s*"code"\s*:\s*"[^"]*"(?:\s*,\s*"python_code"\s*:\s*"[^"]*")?\s*\}'
-                        steps = re.findall(step_pattern, clean_content)
-                        if steps:
-                            return {"steps": [json.loads(s) for s in steps[:10]]}  # Limit to first 10
-                        
-                        print(f"FAILED SANITIZED CONTENT: {repr(clean_content[:500])}")
-                        raise ValueError("Could not extract steps from malformed JSON")
-                else:
-                    print(f"FAILED RAW CONTENT: {repr(raw_content[:500] if raw_content else 'EMPTY')}")
-                    raise ValueError("Structure not found - no steps key")
-
-            if "steps" in data and isinstance(data["steps"], list):
-                # Filter out any malformed steps
-                valid_steps = [s for s in data["steps"] if isinstance(s, dict) and "step" in s]
-                if valid_steps:
-                    # Prepend downsampling step if data was limited
-                    if downsampling_info:
-                        downsampling_step = {
-                            "step": 0,
-                            "explanation": f"Data preprocessing: {downsampling_info} for efficient visualization.",
-                            "code": "// Data preprocessed for visualization",
-                            "python_code": f"# {downsampling_info}\\ndata = data[:50]"
-                        }
-                        valid_steps.insert(0, downsampling_step)
-                        # Renumber all steps
-                        for i, step in enumerate(valid_steps):
-                            step["step"] = i + 1
-                    
-                    return {"steps": valid_steps, "downsampling_info": downsampling_info}
-            
-            raise ValueError("No valid steps key in JSON")
-        
-        except Exception as e:
-            print(f"ML JSON Error: {e}")
-            return {
-                "steps": [{
-                    "step": 1,
-                    "explanation": f"Error parsing AI response for {req.algorithm.replace('_', ' ')}. Retrying may help.",
-                    "code": "console.error('ML Parse Error');",
-                    "python_code": "# Parse error - please retry"
-                }]
-            }
-    
-    except Exception as e:
-        print(f"ML API Error: {str(e)}")
-        # Return a fallback response instead of 500 so UI handles it gracefully
-        return {
-             "steps": [{
-                "step": 1,
-                "explanation": "Connection error or model overload. Please try again.",
-                "code": "console.warn('API Error');",
-                "python_code": "# API connection error"
-            }]
-        }
+    data = request_guide(client, messages)
+    return {'steps': data['steps'], 'downsampling_info': downsampling_info}
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1015,9 +629,10 @@ nlp_translation_cache = {}
 
 
 class NLPRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=500)
     source_lang: str = "en"
     target_lang: str = "es"
+    sentence_only: bool = False
 
 
 def translate_text_nlp(text: str, src_lang: str, tgt_lang: str) -> str:
@@ -1029,13 +644,18 @@ def translate_text_nlp(text: str, src_lang: str, tgt_lang: str) -> str:
         )
     
     try:
-        translator = GoogleTranslator(source=src_lang, target=tgt_lang)
-        return translator.translate(text)
+        translator = GoogleTranslator(source='zh-CN' if src_lang=='zh' else src_lang, target='zh-CN' if tgt_lang=='zh' else tgt_lang)
+        translated = translator.translate(text)
+        if not translated:
+            raise ValueError('Empty response from translation provider')
+        return translated
+    except TooManyRequests as exc:
+        raise HTTPException(429, 'The translation provider is rate-limited. Local analysis is ready; try again later or compare your own wording.') from exc
     except Exception as e:
-        print(f"❌ Translation error: {e}")
+        print(f"❌ Translation error: {type(e).__name__}")
         raise HTTPException(
-            status_code=500,
-            detail=f"Translation failed: {str(e)}"
+            status_code=502,
+            detail="The translation provider is unavailable. Try again or use a worked example."
         )
 
 
@@ -1048,7 +668,7 @@ def translate_words_nlp(words: list, src_lang: str, tgt_lang: str) -> list:
         )
     
     translated_words = []
-    translator = GoogleTranslator(source=src_lang, target=tgt_lang)
+    translator = GoogleTranslator(source='zh-CN' if src_lang=='zh' else src_lang, target='zh-CN' if tgt_lang=='zh' else tgt_lang)
     
     for word in words:
         try:
@@ -1152,11 +772,17 @@ def generate_nlp_visualization_steps(text: str, src_lang: str, tgt_lang: str):
 
 
 @app.post("/nlp-generate")
-async def nlp_generate(request: NLPRequest):
-    """Generate visualization steps with real MarianMT translation."""
+def nlp_generate(request: NLPRequest):
+    """Translate off the event loop; token analysis in the workbench runs locally."""
     
     if not request.text.strip():
         raise HTTPException(status_code=400, detail="Text is required")
+    supported = set(LANGUAGE_NAMES) | {'kn','ml','gu','pa','or'}
+    if request.source_lang not in supported or request.target_lang not in supported or request.source_lang == request.target_lang:
+        raise HTTPException(422, 'Select two different supported languages.')
+    if request.sentence_only:
+        return {'metadata': {'source_text': request.text, 'source_lang': request.source_lang, 'target_lang': request.target_lang,
+                             'translated_text': translate_text_nlp(request.text, request.source_lang, request.target_lang)}}
     
     print("\n" + "=" * 60)
     print(f"🌐 NLP Translation Request")
@@ -1210,6 +836,8 @@ def execute_code(req: CodeExecutionRequest):
     
     NO LLM is used for execution — this is purely deterministic.
     """
+    if os.getenv('ENABLE_LEGACY_CODE_EXECUTOR') != '1':
+        raise HTTPException(410, 'Use the browser-based programming studio to run code.')
     if req.language != "python":
         raise HTTPException(
             status_code=400,

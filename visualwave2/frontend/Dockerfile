@@ -1,10 +1,10 @@
 # Stage 1: Build the React application
-FROM node:18-alpine as build
+FROM node:22-bookworm-slim AS build
 
 WORKDIR /app
 
 # Accept build argument for API URL
-ARG VITE_API_URL=http://backend:8000
+ARG VITE_API_URL=/api
 ENV VITE_API_URL=$VITE_API_URL
 
 # Copy package.json and package-lock.json (if available)
@@ -30,14 +30,7 @@ COPY --from=build /app/dist /usr/share/nginx/html
 
 # Copy custom Nginx configuration to support SPA routing (React Router)
 # We create this file inline using echo for simplicity, or we could COPY a file
-RUN echo 'server { \
-    listen 80; \
-    location / { \
-    root   /usr/share/nginx/html; \
-    index  index.html index.htm; \
-    try_files $uri $uri/ /index.html; \
-    } \
-    }' > /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 80
 

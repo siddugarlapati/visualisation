@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+src/lab/guides.generated.json
+src/data/conceptFrames.generated.json
+public/lab-runtime/

@@ -1,0 +1,84 @@
+.lab-shell{background:#f3f6f9;color:#19304a;min-height:100vh;padding:5.8rem 1.25rem 3rem}.lab-width{max-width:78rem;margin:auto}.eyebrow{font-size:.71rem!important;font-weight:750;letter-spacing:.13em;text-transform:uppercase;color:#426075}.lab-hero{background:radial-gradient(ellipse at 90% 100%,#1d625d,transparent 55%),#102439;color:#fff;border-radius:1.7rem;padding:clamp(1.7rem,5vw,4rem)}.lab-hero .eyebrow{color:#86e8d1}.lab-hero h1,.workshop-head h1{font-weight:780;letter-spacing:-.055em;line-height:1.04;margin:.7rem 0 1rem}.lab-hero h1{font-size:clamp(2.8rem,6vw,5.5rem)}.lab-hero em{color:#84edcf;font-style:normal}.lab-hero>p:last-child,.workshop-head p:last-child{max-width:66ch;line-height:1.65}.catalog-tools,.workshop-head,.lesson-footer,.editor-actions,.transport,.scene-top{display:flex;align-items:center;gap:.7rem;flex-wrap:wrap}.catalog-tools,.workshop-head,.lesson-footer,.scene-top{justify-content:space-between}.catalog-tools{margin:1.6rem 0}.lab-shell label{display:grid;gap:.3rem;font-size:.82rem;font-weight:650}.lab-shell input:not([type=range]),.lab-shell textarea,.lab-shell select{border:1px solid #b7c6d3;border-radius:.6rem;padding:.55rem .7rem;background:white;color:#142e44;max-width:100%}.lab-tabs,.lab-primary,.lab-secondary,.transport button,.back-link,.lesson-footer a{display:inline-flex;align-items:center;gap:.45rem}.lab-tabs{flex-wrap:wrap;padding:.3rem;border:1px solid #cbd7df;border-radius:.85rem;background:white}.lab-tabs :is(button,a),.lab-primary,.lab-secondary,.transport button{border-radius:.55rem;padding:.6rem .9rem;font-size:.88rem;font-weight:650}.lab-tabs :is([aria-current=page],[aria-pressed=true]),.lab-primary,.transport button.lab-primary{background:#114a48;color:white}.lab-secondary,.transport button{background:#e9eff3;color:#17384b}.lab-shell :is(a,button,input,textarea,select,pre):focus-visible{outline:3px solid #187eb3;outline-offset:3px}.lab-shell :is(button,a):hover{filter:brightness(.92)}.course-grid,.studio-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,24rem),1fr));gap:1.1rem}.course-card,.studio-panel{background:white;border:1px solid #d4dfe6;border-radius:1.2rem;box-shadow:0 8px 28px #1b334608;min-width:0;overflow:hidden}.course-card,.code-panel,.scene-notes{padding:1.3rem}.course-card h2,.code-panel h2,.empty-stage h2{font-weight:750;font-size:1.5rem}.course-card p,.code-panel p{margin:.4rem 0 1rem}.course-card ol{margin-top:1rem}.course-card li a{display:flex;align-items:center;gap:.7rem;border-top:1px solid #e3e9ed;padding:.75rem .2rem;font-weight:600}.course-card li a svg{margin-left:auto}.course-card li a span{color:#587383;font: .8rem monospace}.back-link,.lesson-footer a{font-weight:650;color:#1a5e5e;font-size:.9rem}.workshop-head{margin:1.2rem 0}.workshop-head h1{font-size:clamp(2rem,4vw,3.4rem)}.workshop-head select{width:15rem}.mode-tabs{margin:.6rem 0 1.15rem}.mode-tabs button{display:flex;align-items:center;gap:.5rem}.studio-grid{grid-template-columns:minmax(0,.85fr) minmax(0,1.3fr);align-items:start}.code-panel label,.editor-actions{margin:1rem 0}.editor,.source-list,.program-output,.executed-line{font: .86rem/1.65 ui-monospace,SFMono-Regular,Consolas,monospace}.lab-shell .editor,.source-list{background:#112436;color:#eaf7fc}.editor{width:100%;min-height:16rem;resize:vertical;tab-size:4}.source-list{position:relative;max-height:24rem;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:.7rem;padding:.6rem 0;margin-bottom:1rem}.source-list span{display:block;padding:.15rem .6rem .15rem 2.7rem;position:relative}.source-list b{position:absolute;left:.45rem;width:1.5rem;text-align:right;color:#98aeba;font-weight:400}.source-list [data-active=true]{background:#1c514e;box-shadow:inset 3px 0 #7ae4c2}.scene-top{padding:.8rem 1rem;background:#142c40;color:#c6d7df;font-size:.8rem}.scene-top .eyebrow{color:#9ee4d6}.scene-stage{position:relative;background:radial-gradient(ellipse at 50% 100%,#294857,#102238 70%)}.trace-canvas{height:clamp(15rem,33vw,22rem);color:white;display:grid;place-items:center}.trace-canvas canvas{width:100%;height:100%;display:block;touch-action:none}.scene-stage small{position:absolute;bottom:.5rem;left:.8rem;color:#d1e0e5;pointer-events:none}.transport{padding:.6rem 1rem;background:#f2f6f8;border-bottom:1px solid #dce5eb}.transport button{min-height:2.5rem}.transport button:disabled{opacity:.35}.transport input{flex:1;min-width:5rem;accent-color:#12675d}.scene-notes p{margin:.4rem 0}.scene-notes h3{font-size:.8rem;font-weight:700;margin-top:1rem}.executed-line{display:block;background:#f0f4f7;padding:.5rem;border-radius:.4rem;overflow-wrap:anywhere}.value-list{display:flex;gap:.4rem;flex-wrap:wrap;margin-top:.75rem}.value-list div{padding:.35rem .65rem;background:#eef3f8;border-radius:.5rem;max-width:100%}.value-list [data-changed=true]{background:#d9f4e9}.value-list dt{font-size:.73rem}.value-list dd{font:600 .87rem monospace;overflow-wrap:anywhere}.program-output{white-space:pre-wrap;overflow-wrap:anywhere;max-height:10rem;overflow:auto}.lesson-footer{margin:1.5rem 0}.empty-stage{background:#142c40;color:white;text-align:center;padding:4rem 2rem}.empty-stage svg{margin:0 auto 1rem;color:#7ae4c2}.empty-stage p{max-width:30rem;margin:.7rem auto}.lab-error{color:#952432;background:#fff0f0;padding:.7rem;border-radius:.5rem;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:800px){.studio-grid{grid-template-columns:1fr}.source-list{max-height:12rem}.lab-shell{padding:5.2rem .8rem 2rem}.workshop-head select{width:100%}.transport{gap:.35rem}.lesson-footer{align-items:start}}
+
+/* Scroll the document on long lessons so anchors and route changes share one scroll position. */
+body:has(.lesson-shell) { height: auto; overflow-x: clip; }
+.lesson-shell { background: linear-gradient(135deg, #eef6f3, #f5f7fa 55%); }
+.lesson-shell .workshop-head { margin: 0 0 1.2rem; }
+.lesson-shell .workshop-head h1 { margin: .4rem 0 0; font-size: clamp(1.9rem, 3.4vw, 2.8rem); }
+.lesson-crumb { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; font-size: .8rem; color: #516579; }
+.lesson-crumb span { border-left: 1px solid #a7b9be; padding-left: .65rem; }
+.lesson-board { display: grid; grid-template-columns: minmax(0, 2.45fr) minmax(17rem, 1fr); gap: 1rem; align-items: start; }
+.lesson-board > section, .lesson-editor, .stop-title { scroll-margin-top: 5rem; }
+.board-jumps { display: none; }
+.section-number { display: inline-grid; flex: none; place-items: center; width: 2rem; height: 2rem; border-radius: .65rem; background: #d9f2eb; color: #095e52; font: 700 .85rem ui-monospace, monospace; }
+.lesson-board h2, .walkthrough .scene-top h2 { display: flex; align-items: center; gap: .65rem; font-size: 1.12rem; font-weight: 730; letter-spacing: -.02em; }
+.question-card { grid-column: 1 / -1; display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(15rem, 1fr); align-items: center; gap: .6rem 2rem; padding: 1.1rem clamp(1.2rem, 3vw, 2rem) 1.4rem; border-radius: 1.2rem; color: #fff; background: radial-gradient(ellipse at 100% 20%, #245c5c, transparent 62%), #142e43; }
+.question-card h2 { grid-column: 1 / -1; color: #a9f2df; }
+.question-card .section-number { background: #a4eed4; }
+.lesson-question { font-size: clamp(1.35rem, 2.1vw, 1.9rem); line-height: 1.22; font-weight: 690; letter-spacing: -.026em; text-wrap: pretty; }
+.question-context { border-left: 1px solid #759896; padding-left: 1.25rem; color: #e1efef; line-height: 1.55; }
+.lesson-input { grid-column: 1 / -1; font-size: .85rem; color: #d0efe5; }
+.lesson-input code { color: white; white-space: pre-wrap; }
+.walkthrough .scene-top { padding: .8rem 1.15rem; background: #fff; color: #193749; }
+.step-count { font-size: .8rem; font-variant-numeric: tabular-nums; color: #435f70; }
+.walk-progress { display: block; width: 100%; height: .24rem; border: 0; appearance: none; background: #dce8e7; color: #107d6a; }
+.walk-progress::-webkit-progress-bar { background: #dce8e7; }
+.walk-progress::-webkit-progress-value { background: #107d6a; }
+.walk-progress::-moz-progress-bar { background: #107d6a; }
+.scene-notes h3.stop-title { color: #18364b; font-weight: 740; font-size: clamp(1.28rem, 2vw, 1.65rem); line-height: 1.2; margin: 0; }
+.scene-notes .step-caption { margin: .55rem 0 .85rem; line-height: 1.55; }
+.walk-details h3 { margin: .8rem 0 .3rem; font-size: .85rem; font-weight: 700; }
+.walkthrough .program-output { background: #eef3f6; padding: .5rem .8rem; border-radius: .45rem; }
+.lesson-board .trace-canvas { height: clamp(13rem, 21vw, 17.5rem); }
+.answer-card { padding: 1.1rem 1.2rem; background: linear-gradient(155deg, #effaf4, white 75%); }
+.answer-card > p, .experiment p { margin: .8rem 0; line-height: 1.55; }
+.answer-card .section-number { background: #174f49; color: #beffe4; }
+.example-result { padding: .65rem .85rem; border: 1px solid #b9d9ca; background: #e6f5eb; border-radius: .65rem; }
+.example-result h3 { color: #3d6052; font-weight: 680; font-size: .78rem; }
+.example-result .program-output { color: #134e3e; font-weight: 700; margin-top: .2rem; }
+.experiment { border-top: 1px solid #cbded5; margin-top: 1rem; padding-top: .9rem; }
+.experiment h3 { font-weight: 740; }
+.answer-card .back-link { margin-top: .8rem; font-size: .83rem; }
+.lesson-editor { margin-top: 1rem; }
+.lesson-editor > summary { cursor: pointer; padding: 1rem 1.3rem; color: #154a49; font-weight: 700; }
+.lesson-editor > summary svg { display: inline-block; margin: 0 .3rem; vertical-align: text-bottom; }
+.lesson-editor > summary:focus-visible { outline: 3px solid #187eb3; outline-offset: -3px; }
+.lesson-editor .studio-grid { padding: .4rem .9rem .9rem; }
+.walk-layout { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.18fr); }
+.walk-layout .scene-stage { align-self: stretch; display: flex; flex-direction: column; justify-content: center; }
+.walk-layout figcaption { padding: .4rem 1rem .85rem; color: #e1ecf2; font-size: .82rem; }
+.walkthrough .executed-line { border-left: 3px solid #26977d; }
+.change-list { margin: .85rem 0; }
+.change-list > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: .25rem 1rem; padding: .35rem 0; border-bottom: 1px solid #dce6eb; }
+.change-list dt { min-width: 4em; font: 600 .9rem monospace; overflow-wrap: anywhere; }
+.change-list dd { color: #41596c; overflow-wrap: anywhere; }
+.change-list dd strong { color: #085548; }
+.link-note { font-size: .9rem; }
+.walk-actions { display: flex; flex-wrap: wrap; gap: .55rem; padding: .8rem 1rem; border-top: 1px solid #d4dfe6; }
+.walk-actions .lab-primary { margin-left: auto; }
+.walk-actions button:disabled { opacity: .45; }
+.walk-details { padding: .8rem 1.2rem; border-top: 1px solid #d4dfe6; }
+.walk-details summary { cursor: pointer; font-weight: 650; font-size: .86rem; }
+.walk-details summary:focus-visible { outline: 3px solid #187eb3; }
+.walk-details .transport { margin: .7rem 0; }
+.walk-details .source-list { margin: .65rem 0 0; }
+.studio-grid .walk-layout { grid-template-columns: 1fr; }
+.studio-grid .trace-canvas { height: 15rem; }
+@media (max-width: 60rem) {
+    .lesson-board { grid-template-columns: minmax(0, 1fr); }
+    .board-jumps { position: sticky; top: 4rem; z-index: 5; display: flex; align-items: center; flex-wrap: wrap; gap: .1rem .25rem; margin-bottom: .7rem; padding: .2rem; border: 1px solid #cadbd7; border-radius: .75rem; background: #f5faf8; }
+    .board-jumps a { flex: 1 0 auto; text-align: center; padding: .55rem .25rem; border-radius: .5rem; color: #165d56; font-size: .83rem; font-weight: 650; }
+    .board-jumps a:is(:hover,:focus-visible) { background: #deefe8; }
+    .lesson-board > section, .lesson-editor, .stop-title { scroll-margin-top: 7.5rem; }
+}
+@media (max-width: 800px) {
+    .walk-layout { grid-template-columns: 1fr; }
+    .walk-layout .trace-canvas { height: 13.5rem; }
+    .scene-notes { padding: 1rem; }
+    .question-card { grid-template-columns: 1fr; gap: .65rem; }
+    .question-context { padding: 0; border: 0; }
+    .lesson-editor .studio-grid { padding: .3rem; }
+    .walk-actions { gap: .35rem; padding: .7rem; }
+    .walk-actions button { min-height: 2.75rem; padding: .5rem .65rem; }
+}

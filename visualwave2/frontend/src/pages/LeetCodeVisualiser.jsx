@@ -1,4 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { drawCalls } from '../engine/visualCalls';
+import { API_URL } from '../services/api';
+import { PairBench } from '../components/PracticeBench';
 import { Zap, Database, Play, RotateCcw, Code, Search, ChevronRight, ChevronLeft, Pause } from 'lucide-react';
 import * as THREE from 'three';
 import gsap from 'gsap';
@@ -12,6 +15,7 @@ import { GSAPEngine } from '../engine/gsap_engine.js';
 import { initBackground, updateBackground } from '../engine/background.js';
 import { validateInput, formatInputForDisplay } from '../utils/InputResolver.js';
 import { IntentDispatcher } from '../engine/IntentDispatcher.js';
+import { createSafeIntent } from '../engine/intentSchema.js';
 import CodePanel from '../components/CodePanel';
 import InputModeSelector from '../components/InputModeSelector';
 
@@ -194,6 +198,7 @@ const inferProblemInputs = (problem) => {
 };
 
 const LeetCodeVisualiser = () => {
+    const [example,setExample]=useState(false);
     const [showPlayground, setShowPlayground] = useState(false);
     const [problems, setProblems] = useState([]);
     const [filteredProblems, setFilteredProblems] = useState([]);
@@ -376,7 +381,7 @@ const LeetCodeVisualiser = () => {
         };
     }, [showPlayground]);
 
-    const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+    const [serviceError, setServiceError] = useState('');
 
     // Data fetch with StrictMode guard
     useEffect(() => {
@@ -385,14 +390,16 @@ const LeetCodeVisualiser = () => {
 
         setDatasetLoading(true);
         fetch(`${API_URL}/problems`)
-            .then(r => r.json())
+            .then(r => { if (!r.ok) throw Error('Problem library unavailable'); return r.json(); })
             .then(data => {
+                if (!Array.isArray(data)) throw Error('Invalid problem library');
                 setProblems(data);
                 setFilteredProblems(data);
                 setDatasetLoading(false);
             })
             .catch(e => {
                 console.error('Backend offline:', e);
+                setServiceError('The problem library is unavailable. Check the API connection or return to the built-in lessons.');
                 setDatasetLoading(false);
             });
     }, []);
@@ -440,10 +447,11 @@ const LeetCodeVisualiser = () => {
         }
     };
 
-    const handleVisualize = async (isRetry = false) => {
+    const handleVisualize = async () => {
         if (!selectedId || !engineRef.current) return;
+        setServiceError('');
         setLoading(true);
-        if (!isRetry) setLoadingMessage('Resolving input...');
+        setLoadingMessage('Resolving input...');
         
         // Only reset engine on initial run, not necessarily on retry if we want smooth transition,
         // but for safety let's reset to ensure clean state
@@ -455,12 +463,10 @@ const LeetCodeVisualiser = () => {
         setCode('');
         setInputErrors([]);
         
-        // Effective input mode: if retrying, force auto
-        const effectiveInputMode = isRetry ? 'auto' : inputMode;
-        if (isRetry) setInputMode('auto');
+        const effectiveInputMode = inputMode;
 
         try {
-            setLoadingMessage(isRetry ? 'Retrying with Auto-Input...' : 'Generating AI visualization...');
+            setLoadingMessage('Generating AI visualization...');
             
             // Use v3 intent-based endpoint for safer, more reliable generation
             const res = await fetch(`${API_URL}/generate-v3`, {
@@ -473,56 +479,30 @@ const LeetCodeVisualiser = () => {
             });
             
             setLoadingMessage('Processing solution steps...');
-            const data = await res.json();
+            const data = await res.json().catch(()=>null);
+            if (!res.ok || !data) throw Error(typeof data?.detail === 'string' ? data.detail : 'The visualization service is unavailable. Try the local Two Sum lesson.');
             
             // Check for validation errors from backend
             if (data.input_info) {
                 setResolvedInputInfo(data.input_info);
                 if (data.input_info.validation_errors?.length > 0) {
-                    // IF CUSTOM INPUT FAILED: Retry with Auto
-                    if (effectiveInputMode === 'custom' && !isRetry) {
-                        console.warn("Custom input failed parsing. Switching to auto.");
-                        // Toast or log
-                        const errorMsg = data.input_info.validation_errors[0] || "Parsing failed";
-                        setInputErrors([`${errorMsg}. Switching to Auto...`]);
-                        
-                        // Wait a brief moment then retry
-                        setTimeout(() => handleVisualize(true), 1500);
-                        return;
-                    }
                     setInputErrors(data.input_info.validation_errors);
                 }
             }
             
             // Handle success
             setLoadingMessage('Rendering visualization...');
-            if (data.steps && Array.isArray(data.steps)) {
+            if (Array.isArray(data.steps) && data.steps.length && data.steps.length<=80 && data.steps.every(s=>s && typeof s.explanation==='string' && createSafeIntent(s.intent))) {
                 setSteps(data.steps);
                 if (data.solutions) setSolutions(data.solutions);
-                setTimeout(() => handleStepChange(0, data.steps), 500);
-            } else if (data.code) {
-                setCode(data.code);
-                runAnimation(data.code);
-            }
+                handleStepChange(0, data.steps);
+            } else throw Error('The provider returned incomplete animation instructions. Try a shorter input or the local Two Sum movie.');
         } catch (e) {
             console.error(e);
             setLoadingMessage('Error occurred');
-            // Network or other critical error - try auto fallback if we haven't yet
-            if (effectiveInputMode === 'custom' && !isRetry) {
-                 setTimeout(() => handleVisualize(true), 1000);
-                 return;
-            }
+            setServiceError(e.message || 'Unable to generate a visualization. Please try again.');
         } finally {
-            // Only stop loading if we are NOT about to retry
-            if ((!inputErrors.length || inputMode === 'auto') && !isRetry) { 
-               // logic is complex here because of the async retry. 
-               // Easier: simply set loading false here, retry will set it true again.
-               setLoading(false);
-               setLoadingMessage('');
-            }
-             // If we are retrying, we want to keep loading true, but the recurisve call sets it true anyway.
-             // So safe to set false here.
-             setLoading(false);
+            setLoadingMessage('');setLoading(false);
         }
     };
 
@@ -533,7 +513,7 @@ const LeetCodeVisualiser = () => {
         const dispatcher = new IntentDispatcher(engine);
 
         // REWIND MODE - reset and replay all steps up to index
-        if (index < currentStep) {
+        if (index !== currentStep+1) {
             engine.reset();
             for (let i = 0; i <= index; i++) {
                 const s = stepsArr[i];
@@ -554,11 +534,7 @@ const LeetCodeVisualiser = () => {
                     }
                     // LEGACY: Code string execution (v1)
                     else if (s.code) {
-                        const fn = new Function(
-                            "viz",
-                            `"use strict"; try { ${s.code} } catch(err) { console.error("Runtime error:", err); throw err; }`
-                        );
-                        fn(engine);
+                        drawCalls(engine, s.code);
                     }
                 } catch (err) {
                     console.error("❌ FAILED during rewind execution:", err);
@@ -586,11 +562,7 @@ const LeetCodeVisualiser = () => {
                 }
                 // LEGACY: Code string execution (v1)
                 else if (s.code) {
-                    const fn = new Function(
-                        "viz",
-                        `"use strict"; try { ${s.code} } catch(err) { console.error("Runtime error:", err); throw err; }`
-                    );
-                    fn(engine);
+                    drawCalls(engine, s.code);
                 }
             } catch (err) {
                 console.error("❌ FAILED TO RUN STEP:", err);
@@ -612,17 +584,7 @@ const LeetCodeVisualiser = () => {
         console.groupEnd();
 
         try {
-            const fn = new Function(
-                "viz",
-                `"use strict";
-                try {
-                    ${script}
-                } catch(err) {
-                    console.error("🔥 Runtime error INSIDE full script:", err);
-                    throw err;
-                }`
-            );
-            fn(engine);
+            drawCalls(engine, script);
         } catch (e) {
             console.error("❌ Animation Error:", e);
         }
@@ -648,11 +610,13 @@ const LeetCodeVisualiser = () => {
         return () => clearInterval(interval);
     }, [isPlaying, currentStep, steps]);
 
+    if(example)return <PairBench onBack={()=>setExample(false)}/>;
     return (
         <div className="w-full h-screen bg-[#000510] text-slate-200 font-sans overflow-hidden relative">
+            {serviceError && showPlayground && <p role="alert" className="fixed top-16 inset-x-0 bg-amber-100 text-amber-950 p-3 text-center z-[41]">{serviceError}</p>}
             {/* Landing Page - shown first */}
             {!showPlayground && (
-                <div className="absolute inset-0 z-50 flex items-center justify-center bg-gradient-to-br from-white via-gray-50 to-orange-50">
+                <div className="absolute inset-0 z-10 overflow-auto pt-24 pb-8 flex items-start sm:items-center justify-center bg-gradient-to-br from-white via-gray-50 to-emerald-50">
                     <div className="text-center max-w-3xl px-8">
                         {/* Hero Icon */}
                         <div className="mb-8 flex justify-center">
@@ -673,16 +637,14 @@ const LeetCodeVisualiser = () => {
                         
                         {/* Description */}
                         <p className="text-xl text-gray-700 mb-8 leading-relaxed">
-                            Transform complex algorithms into stunning 3D visualizations. 
-                            Watch data structures come alive as you step through solutions 
-                            for arrays, trees, graphs, linked lists, and more.
+                            Try a worked example first: choose your number tiles, follow the search, and see why two positions make a pair.
                         </p>
                         
                         {/* Features */}
                         <div className="grid grid-cols-3 gap-6 mb-10">
                             <div className="bg-white rounded-xl p-4 border-2 border-gray-200 shadow-sm">
                                 <Database className="w-8 h-8 text-cyan-600 mx-auto mb-2" />
-                                <p className="text-sm text-gray-600">About 2900 Problems</p>
+                                <p className="text-sm text-gray-600">{problems.length ? `${problems.length} problems` : 'Problem catalog'}</p>
                             </div>
                             <div className="bg-white rounded-xl p-4 border-2 border-gray-200 shadow-sm">
                                 <Play className="w-8 h-8 text-green-600 mx-auto mb-2" />
@@ -694,20 +656,20 @@ const LeetCodeVisualiser = () => {
                             </div>
                         </div>
                         
-                        {/* CTA Button */}
+                        <button className="studio-action mr-3 mb-2" onClick={()=>setExample(true)}>Try Two Sum locally</button>
                         <button
                             onClick={() => setShowPlayground(true)}
                             className="group relative px-10 py-4 rounded-xl bg-gradient-to-r from-[#C41E3A] to-orange-600 text-white font-bold text-lg shadow-xl shadow-red-500/30 hover:shadow-red-500/50 transition-all duration-300 hover:scale-105"
                         >
                             <span className="flex items-center gap-3">
                                 <Play className="w-6 h-6" />
-                                Visualize Problems!
+                                Browse problems
                                 <ChevronRight className="w-5 h-5 group-hover:translate-x-1 transition-transform" />
                             </span>
                         </button>
                         
                         <p className="mt-6 text-sm text-gray-500">
-                            Experience algorithms like never before
+                            The local example works without an AI provider. Catalog solutions use the configured API.
                         </p>
                     </div>
                 </div>
@@ -796,7 +758,7 @@ const LeetCodeVisualiser = () => {
             )}
 
             {/* Sidebar */}
-            <div className="absolute top-0 left-0 h-full w-96 z-10 bg-white/6 backdrop-blur-xl border-r border-slate-800 flex flex-col shadow-2xl">
+            <div className="absolute top-16 left-0 max-h-[36dvh] md:max-h-none md:bottom-0 w-96 max-w-[96vw] z-10 bg-slate-900/95 backdrop-blur-xl border-r border-slate-800 flex flex-col shadow-2xl">
                 {/* Fixed Header */}
                 <div className="p-6 border-b border-slate-700 flex-shrink-0">
                     <div className="flex items-center gap-3 mb-1">
@@ -912,7 +874,7 @@ const LeetCodeVisualiser = () => {
 
             {/* Step player */}
             {steps.length > 0 && (
-                <div className="absolute bottom-8 right-8 z-20 w-96 bg-white/6 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-slideIn">
+                <div className="absolute bottom-3 right-3 md:bottom-8 md:right-8 z-20 w-96 max-w-[94vw] bg-slate-900/90 backdrop-blur-xl border border-slate-800 rounded-2xl shadow-2xl overflow-hidden flex flex-col animate-slideIn">
                     <div className="p-5 border-b border-slate-800">
                         <div className="flex justify-between items-center mb-2">
                             {currentStep >= 0 ? <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-300">Step {currentStep + 1} / {steps.length}</span> : <span className="text-[10px] font-bold uppercase tracking-widest text-indigo-300">Select a step</span>}
@@ -923,9 +885,9 @@ const LeetCodeVisualiser = () => {
                     </div>
 
                     <div className="p-4 flex items-center justify-between bg-transparent">
-                        <button onClick={() => handleStepChange(currentStep - 1)} disabled={currentStep <= 0} className="p-2 rounded-lg hover:bg-white/4 disabled:opacity-30 transition-all"><ChevronLeft size={20} className="text-slate-300" /></button>
-                        <button onClick={() => setIsPlaying(!isPlaying)} className={`flex items-center gap-2 px-6 py-2 rounded-full font-bold text-xs transition-all shadow-md ${isPlaying ? 'bg-slate-700 text-slate-200' : 'bg-indigo-600 text-white hover:bg-indigo-500'}`}>{isPlaying ? <><Pause size={14} /> PAUSE</> : <><Play size={14} /> PLAY</>}</button>
-                        <button onClick={() => handleStepChange(currentStep + 1)} disabled={currentStep >= steps.length - 1} className="p-2 rounded-lg hover:bg-white/4 disabled:opacity-30 transition-all"><ChevronRight size={20} className="text-slate-300" /></button>
+                        <button aria-label="Previous step" onClick={() => {setIsPlaying(false);handleStepChange(currentStep - 1);}} disabled={currentStep <= 0} className="p-2 rounded-lg hover:bg-white/4 disabled:opacity-30 transition-all"><ChevronLeft size={20} className="text-slate-300" /></button>
+                        <button onClick={() => {if(!isPlaying && currentStep===steps.length-1)handleStepChange(0);setIsPlaying(!isPlaying);}} className={`flex items-center gap-2 px-6 py-2 rounded-full font-bold text-xs transition-all shadow-md ${isPlaying ? 'bg-slate-700 text-slate-200' : 'bg-indigo-600 text-white hover:bg-indigo-500'}`}>{isPlaying ? <><Pause size={14} /> PAUSE</> : <><Play size={14} /> PLAY</>}</button>
+                        <button aria-label="Next step" onClick={() => {setIsPlaying(false);handleStepChange(currentStep + 1);}} disabled={currentStep >= steps.length - 1} className="p-2 rounded-lg hover:bg-white/4 disabled:opacity-30 transition-all"><ChevronRight size={20} className="text-slate-300" /></button>
                     </div>
                 </div>
             )}

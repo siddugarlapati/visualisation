@@ -20,15 +20,15 @@ export function registerGraphAPI(GSAPEngine) {
      */
     GSAPEngine.prototype.graphCreateNode = function (id, value, x = null, y = null, iconType = null) {
         // Check if custom position provided
-        const hasCustomPos = (x !== null && x !== 0) || (y !== null && y !== 0);
+        const hasCustomPos = x !== null || y !== null;
 
         let finalX, finalY, finalZ;
 
         if (hasCustomPos) {
             // Use provided position but add slight Z offset for depth
-            finalX = x;
-            finalY = y;
-            finalZ = (iconType === 'frontend') ? 0.5 : (Math.random() - 0.5) * 2; // Frontends closer to camera
+            finalX = x ?? 0;
+            finalY = y ?? 0;
+            finalZ = (iconType === 'frontend') ? 0.5 : 0;
         } else {
             // Auto-layout: radial/spiral pattern
             const count = this._graphNodeCount;
@@ -64,7 +64,7 @@ export function registerGraphAPI(GSAPEngine) {
     };
 
     GSAPEngine.prototype.graphConnect = function (id1, id2, directed = false) {
-        this.connect(id1, id2);
+        this.connect(id1, id2, directed);
         if (directed) this.pulse(id2);
     };
 

@@ -6,6 +6,7 @@
  */
 
 import * as THREE from 'three';
+import { ParametricGeometry } from 'three/examples/jsm/geometries/ParametricGeometry.js';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 
 // ═══════════════════════════════════════════════════════════════════
@@ -118,7 +119,7 @@ export function createSuperformulaGeometry(size = 0.5) {
         return Math.pow(Math.pow(t1, n2) + Math.pow(t2, n3), -1 / n1);
     };
 
-    const geometry = new THREE.ParametricGeometry(
+    const geometry = new ParametricGeometry(
         (u, v, target) => {
             const theta = u * Math.PI * 2;
             const phi = v * Math.PI;

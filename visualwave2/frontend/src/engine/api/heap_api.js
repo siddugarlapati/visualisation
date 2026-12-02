@@ -221,3 +221,4 @@ export function registerHeapAPI(GSAPEngine) {
         }
     };
 }
+import gsap from 'gsap';

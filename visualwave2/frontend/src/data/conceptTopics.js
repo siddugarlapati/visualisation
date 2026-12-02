@@ -105,19 +105,21 @@ const pythonTopics = [
         title: 'Lists & Operations',
         icon: '📋',
         code: `nums = [3, 1, 4, 1, 5]\nnums.append(9)\nnums.sort()\nprint(nums[2])  # 3`,
-        desc: 'Python\'s dynamic array. Backed by a C array that doubles capacity when full.',
+        desc: 'A list keeps items in order and can grow when you append to it.',
         async play(engine, onStep) {
             engine.reset();
             const arr = [3, 1, 4, 1, 5];
             engine.createArrayAPI('lst', arr.slice());
             onStep({ title: 'List: [3, 1, 4, 1, 5]', explanation: 'Python lists are dynamic arrays. Elements can be any type. Backed by contiguous C array for O(1) random access.' });
             await delay(1000);
-            onStep({ title: 'append(9) → O(1) amortised', explanation: 'If internal array is full, Python doubles its capacity. Most appends are O(1), occasional O(n) resize — amortised O(1).' });
+            onStep({ title: 'Append one more box', explanation: 'The list makes room when needed and puts 9 at the end.' });
+            engine.arrayInsert('lst', arr.length, 9);
             engine.arrayHighlight('lst', arr.length, 0x10b981);
             await delay(1000);
             onStep({ title: '.sort() → Timsort O(n log n)', explanation: 'Python uses Timsort (hybrid merge+insertion sort). Stable, adaptive — extremely fast on nearly-sorted data.' });
             for (let i = 0; i < arr.length; i++) { engine.arrayHighlight('lst', i, 0xfbbf24); await delay(250); }
-            onStep({ title: 'Result: Sorted in-place', explanation: 'Use sorted(lst) for a new list without mutating the original. Lists support slicing: lst[1:3], lst[::-1] to reverse.' });
+            [...arr,9].sort((a,b)=>a-b).forEach((v,i)=>engine.arrayUpdate('lst',i,v));
+            onStep({ title: 'Result: sorted in place', explanation: 'The same list now holds its numbers from smallest to largest. Index 2 is the third box: 3.' });
         }
     },
     {
@@ -597,8 +599,8 @@ const pythonTopics = [
                 onStep({ title: `"${w}" → len=${w.length}`, explanation: `Key="${w}", Value=${w.length} added to dict.` });
                 await delay(800);
             }
-            onStep({ title: 'Set: {len(w) for w in words} = {2, 5}', explanation: '"hi" and "hey" both have len=2 → deduplicated. Set comprehension returns unique values only.' });
-            engine.graphCreateNode('setout', '{2, 5}\n(3 words, 2 unique lengths)', 0, -3, 'queue');
+            onStep({ title: 'Distinct lengths: {2, 3, 5}', explanation: '“hi” has 2 letters, “hey” has 3, and “hello” has 5. Each distinct length appears once.' });
+            engine.graphCreateNode('setout', '{2, 3, 5}\n(3 distinct lengths)', 0, -3, 'queue');
             engine.highlight('setout', 0x10b981);
         }
     },

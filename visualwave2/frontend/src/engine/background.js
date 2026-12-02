@@ -19,14 +19,12 @@ export function initBackground(scene) {
     createLightPillarsSky(scene);
     createFrostedGrid(scene);
 
-    // Handle resize
-    window.addEventListener('resize', () => {
-        if (skyMaterial) {
-            skyMaterial.uniforms.uResolution.value.set(window.innerWidth, window.innerHeight);
-        }
-    });
-
-    console.log('✨ Ethereal Light Pillars background initialized');
+    // Embedded playgrounds resize with their panel rather than the window.
+    const sky = skyMaterial, ground = groundMaterial;
+    return {
+        resize: (w,h) => sky.uniforms.uResolution.value.set(w,h),
+        update: time => { sky.uniforms.uTime.value=time; ground.uniforms.uTime.value=time; },
+    };
 }
 
 /**

@@ -48,7 +48,7 @@ export function registerArrayAPI(GSAPEngine) {
         const arr = this.arrays[arrId]; if (!arr) return;
         const id = arr.cells[index];
         const obj = this.objects[id]; if (!obj) return;
-        obj.group.children = obj.group.children.filter(c => !c.isSprite);
+        for(const child of [...obj.group.children])if(child.isSprite){child.removeFromParent();child.material.map?.dispose();child.material.dispose();}
         this._addSpriteLabel(obj.group, newVal.toString(), 1.2);
         this.pulse(id);
     };

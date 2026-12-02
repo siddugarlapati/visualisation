@@ -12,14 +12,9 @@ const InputHistory = ({ onSelectHistory, currentText }) => {
 
   // Load history from localStorage
   useEffect(() => {
-    const saved = localStorage.getItem('nlp_input_history');
-    if (saved) {
-      try {
-        setHistory(JSON.parse(saved));
-      } catch (e) {
-        console.error('Failed to load history:', e);
-      }
-    }
+    try { const saved=JSON.parse(localStorage.getItem('nlp_input_history')||'[]');
+      if(Array.isArray(saved))setHistory(saved.filter(h=>typeof h?.text==='string' && typeof h?.id==='string').slice(0,50));
+    } catch { /* History is optional in private browsing. */ }
   }, []);
 
   // Save to history when currentText changes (debounced)
@@ -38,12 +33,12 @@ const InputHistory = ({ onSelectHistory, currentText }) => {
       if (!exists) {
         const updated = [newEntry, ...history].slice(0, 50); // Keep last 50
         setHistory(updated);
-        localStorage.setItem('nlp_input_history', JSON.stringify(updated));
+        try { localStorage.setItem('nlp_input_history', JSON.stringify(updated)); } catch { /* Session still works. */ }
       }
     }, 2000); // Save after 2 seconds of no changes
 
     return () => clearTimeout(timer);
-  }, [currentText]);
+  }, [currentText,history]);
 
   // Filter history by search term
   const filteredHistory = history.filter(item =>

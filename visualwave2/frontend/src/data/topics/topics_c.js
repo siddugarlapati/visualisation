@@ -44,7 +44,7 @@ export const cTopics = [
             engine.graphConnect('heap', 'block', true);
             engine.highlight('block', 0xfbbf24);
             await delay(1200);
-            onStep({ title: 'free(p)  →  memory returned to OS', explanation: 'Must call free() exactly once. double-free = UB. Forgetting free = memory leak (process keeps growing).' });
+            onStep({ title: 'Give the block back', explanation: 'free(p) makes the space available to the allocator again. Stop using the block once you give it back.' });
             engine.highlight('block', 0xef4444);
             await delay(1000);
             onStep({ title: 'Valgrind / AddressSanitizer detect leaks', explanation: 'Run with -fsanitize=address to catch use-after-free, buffer overflows, memory leaks at runtime.' });
@@ -92,7 +92,7 @@ export const cTopics = [
             engine.createArrayAPI('str', ['A', 'l', 'i', 'c', 'e', '\\0'], -3, -3);
             for (let i = 0; i < 6; i++) { engine.arrayHighlight('str', i, i === 5 ? 0xef4444 : 0x10b981); await delay(200); }
             await delay(600);
-            onStep({ title: 'Buffer overflow: writing past end crashes/exploits', explanation: 'arr[5] is out of bounds. Writing there overwrites adjacent memory — stack smashing. Use strncpy not strcpy. Key: always check bounds!' });
+            onStep({ title: 'Stay inside the row', explanation: 'A five-item row has positions 0 through 4. Position 5 is outside it. For text, leave room for the final zero byte as well.' });
         }
     },
     {

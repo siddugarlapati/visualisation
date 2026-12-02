@@ -85,7 +85,7 @@ AVAILABLE ACTIONS:
 - GRAPH_HIGHLIGHT: { nodeId }
 - EMPHASIS: { targetId, effect }
 - FOCUS_CAMERA: { targetId }
-- LABEL_ADD: { arrayId?, index?, text, labelId?, x?, y?, color? }
+- LABEL_ADD: { targetId, text, labelId?, arrayId?, index?, x?, y?, color? }
 - LABEL_REMOVE: { labelId }
 
 EMPHASIS EFFECTS:
@@ -161,7 +161,7 @@ DESCRIPTION: {description[:500]}
 INPUT DATA:
 - Type: {data_type}
 - Value: {parsed}
-{"- Target: " + str(target) if target else ""}
+{"- Target: " + str(target) if target is not None else ""}
 
 Generate the step-by-step intents (JSON format from system prompt).
 Focus on algorithm logic. Use the available actions only.
@@ -265,4 +265,3 @@ def generate_intents(problem_title, description, resolved_input, llm_client, mod
         "algorithm_type": data.get("algorithm_type", "other"),
         "data_structures": data.get("data_structures", ["array"])
     }
-

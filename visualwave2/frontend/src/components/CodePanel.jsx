@@ -1,6 +1,10 @@
-import React from 'react';
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
-import { vscDarkPlus } from 'react-syntax-highlighter/dist/esm/styles/prism';
+import PropTypes from 'prop-types';
+import SyntaxHighlighter from 'react-syntax-highlighter/dist/esm/prism-light';
+import python from 'react-syntax-highlighter/dist/esm/languages/prism/python';
+import java from 'react-syntax-highlighter/dist/esm/languages/prism/java';
+import cpp from 'react-syntax-highlighter/dist/esm/languages/prism/cpp';
+import vscDarkPlus from 'react-syntax-highlighter/dist/esm/styles/prism/vsc-dark-plus';
+for (const [lang, grammar] of Object.entries({python, java, cpp})) SyntaxHighlighter.registerLanguage(lang,grammar);
 
 const CodePanel = ({ solutions, selectedLanguage, onLanguageChange, highlightLines = [] }) => {
     // Determine the code to display based on selected language
@@ -33,7 +37,7 @@ const CodePanel = ({ solutions, selectedLanguage, onLanguageChange, highlightLin
         <div className="flex flex-col h-full bg-[#0f172a] border-b border-slate-700">
             {/* Language Tabs */}
             <div className="flex border-b border-slate-700 bg-slate-900/50">
-                {['python', 'java', 'cpp'].map((lang) => (
+                {onLanguageChange ? ['python', 'java', 'cpp'].map((lang) => (
                     <button
                         key={lang}
                         onClick={() => onLanguageChange(lang)}
@@ -46,7 +50,7 @@ const CodePanel = ({ solutions, selectedLanguage, onLanguageChange, highlightLin
                     >
                         {lang === 'cpp' ? 'C++' : lang}
                     </button>
-                ))}
+                )) : <span className="px-4 py-2 text-xs font-bold text-indigo-200">PYTHON · CURRENT STEP</span>}
             </div>
 
             {/* Code Display Area - Scrollable */}
@@ -66,4 +70,5 @@ const CodePanel = ({ solutions, selectedLanguage, onLanguageChange, highlightLin
     );
 };
 
+CodePanel.propTypes = {solutions:PropTypes.object,selectedLanguage:PropTypes.string,onLanguageChange:PropTypes.func,highlightLines:PropTypes.arrayOf(PropTypes.number)};
 export default CodePanel;

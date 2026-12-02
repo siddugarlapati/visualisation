@@ -32,19 +32,12 @@ const DynamicInputPanel = ({
 
   // Load custom presets from localStorage
   useEffect(() => {
-    const saved = localStorage.getItem('nlp_custom_presets');
-    if (saved) {
-      try {
-        setCustomPresets(JSON.parse(saved));
-      } catch (e) {
-        console.error('Failed to load presets:', e);
-      }
-    }
+    try {const saved=JSON.parse(localStorage.getItem('nlp_custom_presets')||'[]');if(Array.isArray(saved))setCustomPresets(saved.filter(validPreset).slice(0,50));}catch{ /* Presets are optional. */ }
   }, []);
 
   // Save presets to localStorage
   const savePresetsToStorage = (presets) => {
-    localStorage.setItem('nlp_custom_presets', JSON.stringify(presets));
+    try {localStorage.setItem('nlp_custom_presets', JSON.stringify(presets));}catch{ /* Keep in-memory presets. */ }
     setCustomPresets(presets);
   };
 
@@ -167,7 +160,7 @@ const DynamicInputPanel = ({
     setComplexity(preset.complexity);
     setWordCount(preset.wordCount);
     setTopic(preset.topic);
-    onInputGenerated(preset.text);
+    onInputGenerated(preset.text,preset.sourceLang,preset.targetLang);
   };
 
   // Delete a preset
@@ -192,12 +185,14 @@ const DynamicInputPanel = ({
   const importPresets = (event) => {
     const file = event.target.files[0];
     if (!file) return;
+    if(file.size>256*1024){alert('Choose a preset file under 256 KiB.');return;}
 
     const reader = new FileReader();
     reader.onload = (e) => {
       try {
         const imported = JSON.parse(e.target.result);
-        const merged = [...customPresets, ...imported];
+        if(!Array.isArray(imported)||!imported.every(validPreset))throw Error('Invalid presets');
+        const merged = [...customPresets, ...imported].slice(-50);
         savePresetsToStorage(merged);
       } catch (error) {
         console.error('Failed to import presets:', error);
@@ -381,4 +376,5 @@ const DynamicInputPanel = ({
   );
 };
 
+function validPreset(p){return p && typeof p.id==='string' && typeof p.name==='string' && typeof p.text==='string' && p.text.length<=500 && ['simple','medium','complex'].includes(p.complexity) && ['general','technology','nature','daily'].includes(p.topic) && Number.isInteger(p.wordCount) && p.wordCount>0 && p.wordCount<=100;}
 export default DynamicInputPanel;

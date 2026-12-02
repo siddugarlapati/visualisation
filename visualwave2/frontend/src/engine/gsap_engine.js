@@ -317,6 +317,11 @@ export class GSAPEngine {
                     this.objects[conn.labelId].group.position.set(mid.x, mid.y + 0.4, mid.z);
                 }
             }
+            if (conn.arrow) {
+                const path=conn.mesh.geometry.parameters.path, t=conn.progress;
+                path.getPoint(t,conn.arrow.position);
+                conn.arrow.quaternion.setFromUnitVectors(conn.up,path.getTangent(t,conn.tangent));
+            }
         });
 
         // Update billboards to face camera
@@ -338,6 +343,7 @@ export class GSAPEngine {
             if (obj.group) { this._enableTransparency(obj.group); fadeTargets.push(obj.group); }
         });
         oldConnections.forEach(c => {
+            c.travel?.kill();
             if (c.mesh) { this._enableTransparency(c.mesh); fadeTargets.push(c.mesh); }
         });
 
@@ -368,7 +374,8 @@ export class GSAPEngine {
                 fadeTargets.forEach(target => {
                     if (target.parent) target.parent.remove(target);
                     target.traverse(c => {
-                        if (c.geometry) c.geometry.dispose();
+                        if (c.isSprite) c.material?.map?.dispose();
+                        if (c.geometry && !c.isSprite) c.geometry.dispose();
                         if (c.material) {
                             if (Array.isArray(c.material)) c.material.forEach(m => m.dispose());
                             else c.material.dispose();
@@ -396,7 +403,8 @@ export class GSAPEngine {
             if (obj.group) {
                 this.scene.remove(obj.group);
                 obj.group.traverse((child) => {
-                    if (child.geometry) child.geometry.dispose();
+                    if (child.isSprite) child.material?.map?.dispose();
+                    if (child.geometry && !child.isSprite) child.geometry.dispose();
                     if (child.material) {
                         if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
                         else child.material.dispose();
@@ -406,6 +414,7 @@ export class GSAPEngine {
         });
         this.connections.forEach(conn => {
             if (conn.mesh) {
+                conn.travel?.kill(); conn.arrow?.geometry.dispose(); conn.arrow?.material.dispose();
                 this.scene.remove(conn.mesh);
                 if (conn.mesh.geometry) conn.mesh.geometry.dispose();
                 if (conn.mesh.material) conn.mesh.material.dispose();
@@ -670,7 +679,7 @@ export class GSAPEngine {
         }
     }
 
-    connect(id1, id2) {
+    connect(id1, id2, directed=false) {
         const obj1 = this.objects[id1];
         const obj2 = this.objects[id2];
         if (!obj1 || !obj2) return;
@@ -690,7 +699,13 @@ export class GSAPEngine {
 
         const mesh = new THREE.Mesh(geometry, material);
         this.scene.add(mesh);
-        this.connections.push({ id1, id2, obj1, obj2, mesh });
+        const connection={id1,id2,obj1,obj2,mesh};
+        this.connections.push(connection);
+        if(directed){
+            connection.arrow=new THREE.Mesh(new THREE.ConeGeometry(.19,.52,12),new THREE.MeshBasicMaterial({color:0xffcd72}));
+            connection.up=new THREE.Vector3(0,1,0);connection.tangent=new THREE.Vector3();mesh.add(connection.arrow);
+            this.traceConnection(id1,id2);
+        }
 
         if (gsap) {
             gsap.to(material, { opacity: 0.8, duration: 0.8, ease: "power2.out" });
@@ -710,6 +725,12 @@ export class GSAPEngine {
             (c.id1 === id1 && c.id2 === id2) ||
             (c.id1 === id2 && c.id2 === id1)
         );
+    }
+
+    traceConnection(from,to) {
+        const edge=this.connections.find(c=>c.id1===from&&c.id2===to&&c.arrow);if(!edge)return;
+        edge.travel?.kill();edge.progress=.74;
+        if(!matchMedia('(prefers-reduced-motion: reduce)').matches){edge.progress=.13;edge.travel=gsap.to(edge,{progress:.84,duration:1.15,ease:'sine.inOut'});}
     }
 
     /**
@@ -838,7 +859,7 @@ export class GSAPEngine {
 
         if (gsap) {
             const tl = gsap.timeline({
-                onComplete: () => { this.scene.remove(beam); geo.dispose(); mat.dispose(); }
+                onComplete: () => { beam.removeFromParent(); geo.dispose(); mat.dispose(); }
             });
             tl.to(beam.scale, { y: 50, duration: 0.5, ease: "power2.out" })
                 .to(mat, { opacity: 0.4, duration: 0.2 }, "<")
@@ -1582,12 +1603,9 @@ export class GSAPEngine {
         this.scene.add(group);
         this.objects[id] = { group, core, type: 'node', id, iconType };
 
-        if (gsap) {
-            group.scale.set(0.01, 0.01, 0.01);
-            gsap.to(group.scale, { x: 1, y: 1, z: 1, duration: 0.8, ease: 'back.out(1.7)' });
-            gsap.from(group.position, { y: safePos.y + 4, duration: 1.0, ease: 'bounce.out' }, '<0.1');
-            // Subtle idle float animation
-            gsap.to(group.position, { y: safePos.y + 0.15, duration: 2.5 + Math.random(), repeat: -1, yoyo: true, ease: 'sine.inOut', delay: Math.random() });
+        if (gsap && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+            gsap.from(group.scale, { x:.55,y:.55,z:.55,duration:.5,ease:'power2.out' });
+            gsap.from(group.position, { y:safePos.y+.85,duration:.55,ease:'power2.out' });
         }
     }
 
@@ -1638,15 +1656,14 @@ export class GSAPEngine {
     _addSpriteLabel(group, text, y, scale = 1) {
         const canvas = document.createElement('canvas');
         const ctx = canvas.getContext('2d');
-        canvas.width = 512; canvas.height = 128;
-        ctx.fillStyle = 'rgba(0,0,0,0)'; ctx.fillRect(0, 0, 512, 128);
-        ctx.font = 'bold 60px Arial'; ctx.fillStyle = 'white'; ctx.textAlign = 'center';
-        ctx.shadowColor = 'rgba(0,0,0,0.5)'; ctx.shadowBlur = 4;
-        ctx.fillText(text, 256, 80);
-        const tex = new THREE.CanvasTexture(canvas);
+        const lines=String(text).slice(0,512).split('\n').slice(0,8),font='600 46px system-ui';ctx.font=font;
+        canvas.width=Math.ceil(Math.min(720,Math.max(60,...lines.map(s=>ctx.measureText(s).width+30))));canvas.height=lines.length*58+12;
+        ctx.fillStyle='rgba(11,31,46,.88)';ctx.beginPath();ctx.roundRect(0,0,canvas.width,canvas.height,12);ctx.fill();
+        ctx.font=font;ctx.fillStyle='#f4fcff';ctx.textAlign='center';lines.forEach((line,i)=>ctx.fillText(line,canvas.width/2,48+i*58,canvas.width-18));
+        const tex = new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
         const mat = new THREE.SpriteMaterial({ map: tex, transparent: true });
         const sprite = new THREE.Sprite(mat);
-        sprite.position.y = y + 0.5; sprite.scale.set(4 * scale, 1 * scale, 1);
+        const width=Math.min(5,canvas.width/115)*scale;sprite.position.y=y+.5;sprite.scale.set(width,width*canvas.height/canvas.width,1);
         group.add(sprite);
     }
 
