@@ -1,0 +1,26 @@
+name: Array validation tests
+on:
+  push:
+    branches: ['portfolio/array-validation-dec30']
+  pull_request:
+    paths:
+      - 'visualwave2/backend/input_validator.py'
+      - 'visualwave2/backend/input_models.py'
+      - 'visualwave2/backend/test_array_input.py'
+      - '.github/workflows/array-validation.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: visualwave2/backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install 'pydantic==2.13.4'
+      - run: python -m unittest -v test_array_input
