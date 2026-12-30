@@ -12,75 +12,50 @@ from input_models import InputConstraints
 
 
 def parse_array_input(raw: str, constraints: InputConstraints) -> Tuple[List[int], List[str], Optional[int]]:
-    """
-    Parse array input like "[2,7,11,15]" or "2,7,11,15" or "1,2,3, target=9"
-    
-    Handles:
-    - With or without brackets
-    - With optional target specification
-    - Multiline input
-    - Extra whitespace
-    
-    Returns:
-        (parsed_array, errors, target_value)
-    """
-    errors = []
-    target_value = None
-    
+    """Parse an integer list with an optional trailing target=N."""
     if not raw or not raw.strip():
-        errors.append("Array input cannot be empty")
-        return [], errors, None
-    
-    # Remove whitespace and newlines
-    raw = raw.strip().replace('\n', ' ').replace('\r', '')
-    
-    # Extract target specification if present (e.g., "target=9" or "target = 12")
-    target_match = re.search(r'target\s*=\s*(-?\d+)', raw, flags=re.IGNORECASE)
-    if target_match:
-        target_value = int(target_match.group(1))
-        # Remove target from string
-        raw = re.sub(r',?\s*target\s*=\s*-?\d+', '', raw, flags=re.IGNORECASE)
-    
-    # Handle with or without brackets
+        return [], ["Array input cannot be empty"], None
+
     raw = raw.strip()
-    if raw.startswith('['):
-        # Find matching close bracket
-        bracket_end = raw.find(']')
-        if bracket_end != -1:
-            raw = raw[1:bracket_end]
-        else:
-            raw = raw[1:]  # No closing bracket, just remove opening
-    elif raw.endswith(']'):
-        raw = raw[:-1]
-    
-    # Split by comma
-    try:
-        parts = [p.strip() for p in raw.split(',') if p.strip()]
-        
-        if not parts:
-            errors.append("No elements found in array")
-            return [], errors, target_value
-        
-        # Parse integers
-        values = []
-        for i, part in enumerate(parts):
-            try:
-                val = int(part)
-                values.append(val)
-            except ValueError:
-                # Skip non-integer parts silently (might be leftover from target removal)
-                if part and not part.isspace():
-                    errors.append(f"Invalid integer '{part}'")
-        
-        if not values:
-            errors.append("No valid integers found in array")
-            return [], errors, target_value
-        
-        return values, errors, target_value
-    
-    except Exception as e:
-        errors.append(f"Failed to parse array: {str(e)}")
-        return [], errors, target_value
+    target_value = None
+    target_match = re.search(r"(?:,\s*|\s+)target\s*=\s*([+-]?\d+)\s*$", raw, flags=re.IGNORECASE)
+    if target_match:
+        try:
+            target_value = int(target_match.group(1))
+        except ValueError:
+            return [], ["Invalid target integer"], None
+        raw = raw[:target_match.start()].strip()
+
+    if raw.startswith("[") and raw.endswith("]"):
+        raw = raw[1:-1].strip()
+    elif "[" in raw or "]" in raw:
+        return [], ["Array brackets must match and enclose all elements"], target_value
+
+    if not raw:
+        return [], ["No elements found in array"], target_value
+
+    values = []
+    errors = []
+    for i, part in enumerate(raw.split(",")):
+        part = part.strip()
+        if not re.fullmatch(r"[+-]?\d+", part):
+            errors.append(f"Invalid integer at index {i}: '{part}'")
+            continue
+        try:
+            value = int(part)
+        except ValueError:
+            errors.append(f"Invalid integer at index {i}: '{part}'")
+            continue
+        values.append(value)
+        if constraints.min_value is not None and value < constraints.min_value:
+            errors.append(f"Value {value} at index {i} is below minimum {constraints.min_value}")
+        if constraints.max_value is not None and value > constraints.max_value:
+            errors.append(f"Value {value} at index {i} exceeds maximum {constraints.max_value}")
+    if constraints.min_size is not None and len(values) < constraints.min_size:
+        errors.append(f"Array length {len(values)} is below minimum {constraints.min_size}")
+    if constraints.max_size is not None and len(values) > constraints.max_size:
+        errors.append(f"Array length {len(values)} exceeds maximum {constraints.max_size}")
+    return values, errors, target_value
 
 
 def parse_tree_input(raw: str, constraints: InputConstraints) -> Tuple[Any, List[str]]:
